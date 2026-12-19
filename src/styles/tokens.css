@@ -45,8 +45,8 @@ html[data-theme="dark"] {
   --red-strong: #f0685f;
 
   /* SVG Stage Tokens */
-  --wire: #5a5e69;
-  --wire-off: #3f434e;
+  --wire: #c6cbd6;
+  --wire-off: #555a68;
   --grid-stroke: #a8916f;
   --hud-bg: #16181d;
   --hud-border: #5a5e69;
@@ -95,8 +95,8 @@ html[data-theme="light"] {
   --red: #d6453d;
   --red-strong: #c0392b;
 
-  --wire: #7a7165;
-  --wire-off: #b0a698;
+  --wire: #2d2925;
+  --wire-off: #a2998b;
   --grid-stroke: #a8916f;
   --hud-bg: #fbf6ef;
   --hud-border: #3b3631;

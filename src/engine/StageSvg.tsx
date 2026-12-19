@@ -1,13 +1,74 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getDict } from '../i18n';
 import { useAppStore } from '../state/store';
 import { EntityRenderer } from './EntityRenderer';
 import { HudCharts } from './HudCharts';
-import { computeSceneViewBox, isoToScreen, type ViewBoxRect } from './isoMath';
+import {
+  computeSceneViewBox,
+  DEFAULT_ISO_CAMERA,
+  isoToScreen,
+  type IsoCameraAngles,
+  type ViewBoxRect,
+} from './isoMath';
 import { LinkRenderer } from './LinkRenderer';
 import { PACKET_COLORS, PacketRunner } from './PacketRunner';
 import { SvgDefs } from './SvgDefs';
-import type { IsoEntity, MetricChip, StageScene } from './types';
+import { ThreeEntityLayer } from './ThreeEntityLayer';
+import type { IsoEntity, MetricChip, PacketEmitter, PacketKind, StageScene } from './types';
+
+function ensureAllActiveLinksHavePackets(scene: StageScene): PacketEmitter[] {
+  const covered = new Set(scene.packets.map((p) => p.linkId));
+  const byId = new Map(scene.entities.map((e) => [e.id, e]));
+  const extras: PacketEmitter[] = [];
+  const legendSet = new Set(scene.legend);
+  const fallbackKind: PacketKind = scene.legend[0] ?? 'req';
+
+  let idx = 0;
+  for (const link of scene.links) {
+    if (link.style === 'off' || covered.has(link.id)) continue;
+    const toEnt = byId.get(link.to);
+    const toText = `${toEnt?.id ?? ''} ${toEnt?.label ?? ''}`.toLowerCase();
+
+    let kind: PacketKind = fallbackKind;
+    if (link.style === 'cut') {
+      kind = legendSet.has('poison') ? 'poison' : legendSet.has('slow') ? 'slow' : 'poison';
+    } else if (/(trace|obs|audit|telemetry|monitor|alert|metric|log)/.test(toText)) {
+      kind = 'audit';
+    } else if (link.style === 'beat') {
+      kind = legendSet.has('back')
+        ? 'back'
+        : legendSet.has('retrieve')
+          ? 'retrieve'
+          : legendSet.has('token')
+            ? 'token'
+            : fallbackKind;
+    } else if (toEnt?.kind === 'db' || /(cache|db|index|rag|store|ledger)/.test(toText)) {
+      kind = legendSet.has('retrieve') ? 'retrieve' : fallbackKind;
+    } else if (toEnt?.kind === 'llm') {
+      kind = legendSet.has('prefill') ? 'prefill' : legendSet.has('tool') ? 'tool' : fallbackKind;
+    } else if (link.style === 'dashed') {
+      kind = legendSet.has('tool')
+        ? 'tool'
+        : legendSet.has('retrieve')
+          ? 'retrieve'
+          : legendSet.has('audit')
+            ? 'audit'
+            : fallbackKind;
+    }
+
+    extras.push({
+      linkId: link.id,
+      kind,
+      intervalMs: 1650,
+      durationMs: 1050,
+      delayMs: (idx % 4) * 280,
+      arrivalFx: link.style === 'cut' ? 'fail' : link.style === 'beat' ? 'ok' : 'none',
+    });
+    idx++;
+  }
+
+  return extras.length > 0 ? [...scene.packets, ...extras] : scene.packets;
+}
 
 interface StageSvgProps {
   scene: StageScene;
@@ -44,18 +105,53 @@ export const StageSvg: React.FC<StageSvgProps> = ({
   const paused = controlledPaused ?? localPaused;
   const [replayKey, setReplayKey] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [webglOk, setWebglOk] = useState(true);
+  const handleWebGLUnavailable = useCallback(() => setWebglOk(false), []);
 
-  // Pan & zoom state
+  // Interactive 3D Orbit (rotate), Pan & Zoom state
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
-  const dragRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number }>({
+  const [camAngles, setCamAngles] = useState<IsoCameraAngles>(DEFAULT_ISO_CAMERA);
+  const [dragMode, setDragMode] = useState<'rotate' | 'pan'>('rotate');
+  const dragRef = useRef<{
+    active: boolean;
+    mode: 'rotate' | 'pan';
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    origAz: number;
+    origEl: number;
+    moved: boolean;
+  }>({
     active: false,
+    mode: 'rotate',
     startX: 0,
     startY: 0,
     origX: 0,
     origY: 0,
+    origAz: DEFAULT_ISO_CAMERA.azimuthDeg,
+    origEl: DEFAULT_ISO_CAMERA.elevationDeg,
+    moved: false,
   });
   const [dragging, setDragging] = useState(false);
+
+  const isDefaultView =
+    zoom === 1 &&
+    Math.abs(pan.x) < 0.5 &&
+    Math.abs(pan.y) < 0.5 &&
+    Math.abs(camAngles.azimuthDeg - DEFAULT_ISO_CAMERA.azimuthDeg) < 0.5 &&
+    Math.abs(camAngles.elevationDeg - DEFAULT_ISO_CAMERA.elevationDeg) < 0.5;
+
+  const isRotated =
+    Math.abs(camAngles.azimuthDeg - DEFAULT_ISO_CAMERA.azimuthDeg) > 0.5 ||
+    Math.abs(camAngles.elevationDeg - DEFAULT_ISO_CAMERA.elevationDeg) > 0.5;
+
+  const resetView = useCallback(() => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    setCamAngles(DEFAULT_ISO_CAMERA);
+  }, []);
 
   const targetVb = useMemo(
     () => computeSceneViewBox(scene.entities, scene.zones, scene.hud),
@@ -89,11 +185,10 @@ export const StageSvg: React.FC<StageSvgProps> = ({
     return () => cancelAnimationFrame(raf);
   }, [targetVb]);
 
-  // Reset zoom/pan when scene resets significantly
+  // Reset zoom/pan/rotation when scene changes
   useEffect(() => {
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
-  }, [scene]);
+    resetView();
+  }, [scene, resetView]);
 
   // PacketRunner lifecycle
   useEffect(() => {
@@ -109,7 +204,7 @@ export const StageSvg: React.FC<StageSvgProps> = ({
     const runner = runnerRef.current;
     if (!runner) return;
     runner.attach(packetLayerRef.current, pathRefs.current);
-    runner.configure(scene.packets, true);
+    runner.configure(ensureAllActiveLinksHavePackets(scene), true);
   }, [scene]);
 
   useEffect(() => {
@@ -167,35 +262,80 @@ export const StageSvg: React.FC<StageSvgProps> = ({
   };
 
   const handleWheel = (e: React.WheelEvent) => {
-    if (!e.ctrlKey && !e.metaKey && zoom === 1 && Math.abs(e.deltaY) < 40) return;
     e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.12 : 0.9;
-    setZoom((z) => Math.min(2.2, Math.max(0.75, Number((z * factor).toFixed(2)))));
+    const factor = e.deltaY < 0 ? 1.1 : 0.91;
+    setZoom((z) => Math.min(2.6, Math.max(0.6, Number((z * factor).toFixed(2)))));
   };
 
   const onPointerDown = (e: React.PointerEvent) => {
-    if (zoom <= 1) return;
+    if ((e.target as HTMLElement).closest('.hud-card')) return;
+    if (e.button !== 0 && e.button !== 1 && e.button !== 2) return;
+    const mode: 'rotate' | 'pan' =
+      e.button === 2 || e.button === 1 || e.shiftKey ? 'pan' : dragMode;
     dragRef.current = {
       active: true,
+      mode,
       startX: e.clientX,
       startY: e.clientY,
       origX: pan.x,
       origY: pan.y,
+      origAz: camAngles.azimuthDeg,
+      origEl: camAngles.elevationDeg,
+      moved: false,
     };
     setDragging(true);
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
-    if (!dragRef.current.active) return;
-    const dx = ((e.clientX - dragRef.current.startX) / 600) * effectiveVb.w;
-    const dy = ((e.clientY - dragRef.current.startY) / 400) * effectiveVb.h;
-    setPan({ x: dragRef.current.origX - dx, y: dragRef.current.origY - dy });
+    const d = dragRef.current;
+    if (!d.active) return;
+    const rawDx = e.clientX - d.startX;
+    const rawDy = e.clientY - d.startY;
+    if (!d.moved && Math.hypot(rawDx, rawDy) > 3) {
+      d.moved = true;
+    }
+    if (!d.moved) return;
+
+    if (d.mode === 'pan') {
+      const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      const scale = Math.min(rect.width / effectiveVb.w, rect.height / effectiveVb.h) || 1;
+      setPan({ x: d.origX - rawDx / scale, y: d.origY - rawDy / scale });
+    } else {
+      const nextAz = (d.origAz - rawDx * 0.45 + 3600) % 360;
+      const nextEl = Math.max(14, Math.min(76, d.origEl + rawDy * 0.35));
+      setCamAngles({
+        azimuthDeg: Number(nextAz.toFixed(1)),
+        elevationDeg: Number(nextEl.toFixed(1)),
+      });
+    }
   };
 
   const onPointerUp = () => {
     dragRef.current.active = false;
     setDragging(false);
   };
+
+  const onCanvasClickCapture = (e: React.MouseEvent) => {
+    if (dragRef.current.moved) {
+      e.stopPropagation();
+      dragRef.current.moved = false;
+    }
+  };
+
+  // Precompute dynamic 3D floor grid lines when user rotates off default 2:1 angle
+  const dynamicFloorLines = useMemo(() => {
+    if (!isRotated) return null;
+    const lines: string[] = [];
+    for (let i = -5; i <= 5; i++) {
+      const a1 = isoToScreen(i, -5, camAngles);
+      const a2 = isoToScreen(i, 5, camAngles);
+      lines.push(`M${a1.x.toFixed(1)},${a1.y.toFixed(1)} L${a2.x.toFixed(1)},${a2.y.toFixed(1)}`);
+      const b1 = isoToScreen(-5, i, camAngles);
+      const b2 = isoToScreen(5, i, camAngles);
+      lines.push(`M${b1.x.toFixed(1)},${b1.y.toFixed(1)} L${b2.x.toFixed(1)},${b2.y.toFixed(1)}`);
+    }
+    return lines.join(' ');
+  }, [isRotated, camAngles]);
 
   return (
     <div ref={stageRef} className={`stage ${paused ? 'is-paused' : ''}`}>
@@ -236,38 +376,51 @@ export const StageSvg: React.FC<StageSvgProps> = ({
       </div>
 
       <div
-        className={`stage__canvas ${zoom > 1 ? 'is-zoomed' : ''} ${dragging ? 'is-dragging' : ''}`}
+        className={`stage__canvas is-interactive-cam ${dragMode === 'pan' ? 'is-pan-mode' : 'is-rotate-mode'} ${dragging ? 'is-dragging' : ''}`}
         onWheel={handleWheel}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerLeave={onPointerUp}
+        onClickCapture={onCanvasClickCapture}
+        onDoubleClick={resetView}
+        onContextMenu={(e) => e.preventDefault()}
       >
         <svg
-          className="stage-svg"
+          className="stage-svg stage-svg--back"
           viewBox={`${effectiveVb.x.toFixed(1)} ${effectiveVb.y.toFixed(1)} ${effectiveVb.w.toFixed(1)} ${effectiveVb.h.toFixed(1)}`}
           preserveAspectRatio="xMidYMid meet"
         >
           <SvgDefs theme={theme} />
 
-          {/* 1. Masked 2:1 Isometric Diamond Grid */}
-          <rect
-            className="stage-grid"
-            x={effectiveVb.x - 400}
-            y={effectiveVb.y - 400}
-            width={effectiveVb.w + 800}
-            height={effectiveVb.h + 800}
-            fill="url(#iso-grid)"
-            mask="url(#grid-mask)"
-          />
+          {/* 1. Masked 2:1 Isometric Diamond Grid (switches to live 3D floor grid when rotated!) */}
+          {!isRotated ? (
+            <rect
+              className="stage-grid"
+              x={effectiveVb.x - 400}
+              y={effectiveVb.y - 400}
+              width={effectiveVb.w + 800}
+              height={effectiveVb.h + 800}
+              fill="url(#iso-grid)"
+              mask="url(#grid-mask)"
+            />
+          ) : (
+            <path
+              d={dynamicFloorLines ?? ''}
+              fill="none"
+              stroke="var(--grid-stroke)"
+              strokeOpacity={0.28}
+              strokeWidth="1"
+            />
+          )}
 
           {/* 2. Floor Zones / Trust Boundaries */}
           <g className="layer-floor">
             {(scene.zones ?? []).map((z) => {
-              const p1 = isoToScreen(z.gx1, z.gy1);
-              const p2 = isoToScreen(z.gx2, z.gy1);
-              const p3 = isoToScreen(z.gx2, z.gy2);
-              const p4 = isoToScreen(z.gx1, z.gy2);
+              const p1 = isoToScreen(z.gx1, z.gy1, camAngles);
+              const p2 = isoToScreen(z.gx2, z.gy1, camAngles);
+              const p3 = isoToScreen(z.gx2, z.gy2, camAngles);
+              const p4 = isoToScreen(z.gx1, z.gy2, camAngles);
               const stroke =
                 z.tone === 'untrusted'
                   ? 'var(--red-strong)'
@@ -310,20 +463,58 @@ export const StageSvg: React.FC<StageSvgProps> = ({
           </g>
 
           {/* 3. Links */}
-          <LinkRenderer links={scene.links} entities={scene.entities} pathRefs={pathRefs} />
+          <LinkRenderer
+            links={scene.links}
+            entities={scene.entities}
+            packets={scene.packets}
+            pathRefs={pathRefs}
+            camAngles={camAngles}
+          />
 
           {/* 4. Packet Layer (rAF mutated) */}
           <g className="layer-packets" ref={packetLayerRef} />
 
-          {/* 5 & 6. Isometric Entities & Floating Pills */}
-          <EntityRenderer
-            entities={scene.entities}
-            interactive={interactiveEntities}
-            selectedId={selectedEntityId}
-            onEntityClick={onEntityClick}
-          />
+          {/* Fallback 2D entities only when WebGL is unavailable */}
+          {!webglOk && (
+            <EntityRenderer
+              entities={scene.entities}
+              interactive={interactiveEntities}
+              selectedId={selectedEntityId}
+              onEntityClick={onEntityClick}
+              camAngles={camAngles}
+            />
+          )}
+        </svg>
 
-          {/* 7. Embedded HUD Mini-Charts */}
+        {/* 5. Live 3D Isometric Toon Vector Entities (Three.js single shared WebGL canvas) */}
+        {webglOk && (
+          <ThreeEntityLayer
+            entities={scene.entities}
+            vb={effectiveVb}
+            camAngles={camAngles}
+            theme={theme}
+            paused={paused}
+            selectedId={selectedEntityId}
+            onWebGLUnavailable={handleWebGLUnavailable}
+          />
+        )}
+
+        {/* 6 & 7. Crisp SVG Overlay: Click Hitboxes, Labels, Floating Pills & HUD Mini-Charts */}
+        <svg
+          className="stage-svg stage-svg--front"
+          viewBox={`${effectiveVb.x.toFixed(1)} ${effectiveVb.y.toFixed(1)} ${effectiveVb.w.toFixed(1)} ${effectiveVb.h.toFixed(1)}`}
+          preserveAspectRatio="xMidYMid meet"
+        >
+          {webglOk && (
+            <EntityRenderer
+              entities={scene.entities}
+              interactive={interactiveEntities}
+              selectedId={selectedEntityId}
+              onEntityClick={onEntityClick}
+              overlayOnly
+              camAngles={camAngles}
+            />
+          )}
           <HudCharts cards={scene.hud} vb={effectiveVb} replayKey={replayKey} />
         </svg>
       </div>
@@ -341,33 +532,58 @@ export const StageSvg: React.FC<StageSvgProps> = ({
           })}
         </div>
 
-        <div className="zoom-pill">
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.max(0.75, Number((z - 0.15).toFixed(2))))}
-            aria-label="Zoom out"
-          >
-            −
-          </button>
-          <span>{Math.round(zoom * 100)}%</span>
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.15).toFixed(2))))}
-            aria-label="Zoom in"
-          >
-            +
-          </button>
-          {zoom !== 1 && (
+        <div className="stage-view-controls">
+          <div className="mode-pill" role="group" aria-label="Drag mode">
             <button
               type="button"
-              onClick={() => {
-                setZoom(1);
-                setPan({ x: 0, y: 0 });
-              }}
+              className={dragMode === 'rotate' ? 'is-active' : ''}
+              onClick={() => setDragMode('rotate')}
+              title="Left-drag to rotate 3D (Shift/Right-drag to pan)"
             >
-              1:1
+              ↻ Rotate
             </button>
-          )}
+            <button
+              type="button"
+              className={dragMode === 'pan' ? 'is-active' : ''}
+              onClick={() => setDragMode('pan')}
+              title="Left-drag to pan diagram"
+            >
+              ✥ Pan
+            </button>
+          </div>
+
+          <div className="zoom-pill">
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.max(0.6, Number((z - 0.15).toFixed(2))))}
+              aria-label="Zoom out"
+            >
+              −
+            </button>
+            <span>{Math.round(zoom * 100)}%</span>
+            <button
+              type="button"
+              onClick={() => setZoom((z) => Math.min(2.6, Number((z + 0.15).toFixed(2))))}
+              aria-label="Zoom in"
+            >
+              +
+            </button>
+            {isRotated && (
+              <span className="angle-readout" title="Azimuth / Elevation">
+                {Math.round(camAngles.azimuthDeg)}°/{Math.round(camAngles.elevationDeg)}°
+              </span>
+            )}
+            {!isDefaultView && (
+              <button
+                type="button"
+                className="reset-view-btn"
+                onClick={resetView}
+                title="Reset 2:1 isometric view (double-click canvas)"
+              >
+                ↺ Reset
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>

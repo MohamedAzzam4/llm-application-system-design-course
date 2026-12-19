@@ -5,35 +5,125 @@ export interface Point2D {
   y: number;
 }
 
+export interface IsoCameraAngles {
+  /** Horizontal orbit angle in degrees (default 45° = exact 2:1 iso flow bottom-left -> top-right) */
+  azimuthDeg: number;
+  /** Vertical elevation angle above ground plane in degrees (default 30° = sin(30)=0.5 exact 2:1) */
+  elevationDeg: number;
+}
+
+export const DEFAULT_ISO_CAMERA: IsoCameraAngles = {
+  azimuthDeg: 45,
+  elevationDeg: 30,
+};
+
+const PROJ_SCALE = 90 * Math.SQRT2;
+
 /**
- * Exact 2:1 isometric projection matching the 28x14 diamond grid.
+ * Exact 3D orthographic projection of floor point (gx, 0, gy) matching ThreeEntityLayer's
+ * world coordinates (gy, 0, -gx). At default (45°, 30°), equals exact 2:1 isometric:
+ *   x = (gx + gy) * 90,  y = (gy - gx) * 45.
  */
-export function isoToScreen(gx: number, gy: number): Point2D {
+export function isoToScreen(
+  gx: number,
+  gy: number,
+  cam: IsoCameraAngles = DEFAULT_ISO_CAMERA
+): Point2D {
+  const az = (cam.azimuthDeg * Math.PI) / 180;
+  const el = (cam.elevationDeg * Math.PI) / 180;
+  const wx = gy;
+  const wz = -gx;
+  const sinAz = Math.sin(az);
+  const cosAz = Math.cos(az);
+  const sinEl = Math.sin(el);
   return {
-    x: (gx - gy) * 76,
-    y: (gx + gy) * 38,
+    x: (wx * cosAz - wz * sinAz) * PROJ_SCALE,
+    y: (wx * sinEl * sinAz + wz * sinEl * cosAz) * PROJ_SCALE,
   };
+}
+
+/**
+ * Depth along camera forward axis (larger = closer to viewer) for painter's sorting.
+ */
+export function isoDepth(
+  gx: number,
+  gy: number,
+  cam: IsoCameraAngles = DEFAULT_ISO_CAMERA
+): number {
+  const az = (cam.azimuthDeg * Math.PI) / 180;
+  const el = (cam.elevationDeg * Math.PI) / 180;
+  const wx = gy;
+  const wz = -gx;
+  return (wx * Math.sin(az) + wz * Math.cos(az)) * Math.cos(el);
 }
 
 export function computeLinkPathD(
   link: IsoLink,
-  entitiesById: Map<string, IsoEntity>
+  entitiesById: Map<string, IsoEntity>,
+  cam: IsoCameraAngles = DEFAULT_ISO_CAMERA
 ): string {
   const fromEnt = entitiesById.get(link.from);
   const toEnt = entitiesById.get(link.to);
   if (!fromEnt || !toEnt) return 'M0,0 L0,0';
 
-  const pts: Point2D[] = [isoToScreen(fromEnt.gx, fromEnt.gy)];
+  const pts: Point2D[] = [isoToScreen(fromEnt.gx, fromEnt.gy, cam)];
   if (link.waypoints && link.waypoints.length > 0) {
     for (const [wx, wy] of link.waypoints) {
-      pts.push(isoToScreen(wx, wy));
+      pts.push(isoToScreen(wx, wy, cam));
     }
   }
-  pts.push(isoToScreen(toEnt.gx, toEnt.gy));
+  pts.push(isoToScreen(toEnt.gx, toEnt.gy, cam));
 
   return pts
     .map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`)
     .join(' ');
+}
+
+export interface ArrowPlacement {
+  x: number;
+  y: number;
+  angleDeg: number;
+}
+
+/**
+ * Computes arrowhead tip position pulled back cleanly along the final (or first, if reverse)
+ * segment so the arrow sits right outside the destination 3D model perimeter.
+ */
+export function computeLinkArrow(
+  link: IsoLink,
+  entitiesById: Map<string, IsoEntity>,
+  trimEnd = 46,
+  reverse = false,
+  cam: IsoCameraAngles = DEFAULT_ISO_CAMERA
+): ArrowPlacement | null {
+  const fromEnt = entitiesById.get(link.from);
+  const toEnt = entitiesById.get(link.to);
+  if (!fromEnt || !toEnt) return null;
+
+  const hasWp = link.waypoints && link.waypoints.length > 0;
+  const startGrid: [number, number] = reverse
+    ? hasWp
+      ? link.waypoints![0]
+      : [toEnt.gx, toEnt.gy]
+    : hasWp
+      ? link.waypoints![link.waypoints!.length - 1]
+      : [fromEnt.gx, fromEnt.gy];
+  const endGrid: [number, number] = reverse
+    ? [fromEnt.gx, fromEnt.gy]
+    : [toEnt.gx, toEnt.gy];
+
+  const p1 = isoToScreen(startGrid[0], startGrid[1], cam);
+  const p2 = isoToScreen(endGrid[0], endGrid[1], cam);
+  const dx = p2.x - p1.x;
+  const dy = p2.y - p1.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 12) return null;
+
+  const effectiveTrim = Math.min(trimEnd, len * 0.44);
+  const x = p2.x - (dx / len) * effectiveTrim;
+  const y = p2.y - (dy / len) * effectiveTrim;
+  const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
+  return { x, y, angleDeg };
 }
 
 export interface ViewBoxRect {
@@ -82,9 +172,9 @@ export function computeSceneViewBox(
 
   for (const ent of entities) {
     const p = isoToScreen(ent.gx, ent.gy);
-    const padX = ent.kind === 'crowd' ? 115 : ent.kind === 'context-bar' ? 105 : 78;
-    const padYTop = ent.kind === 'llm' ? 92 : 76;
-    const padYBot = ent.kind === 'crowd' ? 68 : 66;
+    const padX = ent.kind === 'crowd' ? 105 : ent.kind === 'context-bar' ? 100 : 82;
+    const padYTop = ent.kind === 'llm' || ent.kind === 'sandbox' ? 102 : 90;
+    const padYBot = ent.kind === 'crowd' ? 74 : 72;
     minX = Math.min(minX, p.x - padX);
     maxX = Math.max(maxX, p.x + padX);
     minY = Math.min(minY, p.y - padYTop);

@@ -383,12 +383,12 @@ export const ALL_BLUEPRINTS: Blueprint[] = [
           [
             ent('gw', 'Gateway + Egress', -2.2, 0, 'green', 'shield'),
             ent('wf', 'Billing Workflow', -0.5, 0, 'green', 'block'),
-            ent('pay', 'Idemp Payments', 1.2, -0.8, 'blue', 'db'),
-            ent('val', 'Grounding Gate', 1.2, 0.8, 'orange', 'verifier'),
-            ent('obs', 'Traces + Burn Alerts', -0.5, 1.3, 'orange', 'db'),
+            ent('pay', 'Idemp Payments', 1.7, -1.2, 'blue', 'db'),
+            ent('val', 'Grounding Gate', 1.4, 0.9, 'orange', 'verifier'),
+            ent('obs', 'Traces + Burn Alerts', -0.5, 1.6, 'orange', 'db', { shape3d: 'telemetry-eval' }),
           ],
           [link('l1', 'gw', 'wf'), link('l2', 'wf', 'pay', 'beat'), link('l3', 'wf', 'val', 'beat'), link('l4', 'wf', 'obs', 'dashed')],
-          [pkt('l1', 'req', 1600, 700), pkt('l2', 'back', 1600, 700, { reverse: true, delayMs: 400, arrivalFx: 'ok' }), pkt('l4', 'audit', 1600, 800, { delayMs: 600 })],
+          [pkt('l1', 'req', 1600, 700), pkt('l2', 'tool', 1600, 680, { delayMs: 250 }), pkt('l2', 'back', 1600, 700, { reverse: true, delayMs: 550, arrivalFx: 'ok' }), pkt('l4', 'audit', 1600, 800, { delayMs: 600 })],
           ['req', 'back', 'audit']
         ),
       },

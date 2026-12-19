@@ -435,7 +435,8 @@ export const MOD04_LESSONS: Lesson[] = [
           ],
           [
             pkt('l1', 'req', 1500, 700),
-            pkt('l2', 'retrieve', 1500, 800, { reverse: true, delayMs: 400, arrivalFx: 'ok' }),
+            pkt('l2', 'req', 1500, 750, { delayMs: 200 }),
+            pkt('l2', 'retrieve', 1500, 800, { reverse: true, delayMs: 550, arrivalFx: 'ok' }),
           ],
           ['req', 'retrieve']
         ),
@@ -772,7 +773,7 @@ export const MOD04_LESSONS: Lesson[] = [
           [
             ent('u', 'Tenant A', -1.8, 0, 'slab', 'device'),
             ent('vdb', 'Unscoped Index', 0, 0, 'red', 'db', { status: 'error' }),
-            ent('b', 'Tenant B Doc!', 1.8, 0, 'red', 'shield', { status: 'error' }),
+            ent('b', 'Tenant B Doc!', 1.8, 0, 'red', 'shield', { status: 'error', shape3d: 'poisoned-doc' }),
           ],
           [
             link('l1', 'u', 'vdb', 'cut'),

@@ -92,22 +92,24 @@ export const MOD05_LESSONS: Lesson[] = [
         ],
         scene: scene(
           [
-            ent('prop', 'Proposed Call', -2.4, 0, 'purple', 'llm'),
-            ent('sch', '1. Schema', -1.0, 0, 'orange', 'verifier'),
-            ent('auth', '2. AuthZ', 0.3, 0, 'green', 'shield'),
-            ent('app', '3. Approval', 1.6, -0.8, 'orange', 'human'),
-            ent('exec', '4. Idemp Exec', 1.6, 0.8, 'blue', 'db'),
+            ent('prop', 'Proposed Call', -2.6, 0, 'purple', 'llm'),
+            ent('sch', '1. Schema', -1.1, 0, 'orange', 'verifier'),
+            ent('auth', '2. AuthZ', 0.3, 0.2, 'green', 'shield'),
+            ent('app', '3. Approval', 2.0, -1.6, 'orange', 'human'),
+            ent('exec', '4. Idemp Exec', 2.2, 0.9, 'blue', 'db'),
           ],
           [
             link('l1', 'prop', 'sch'),
             link('l2', 'sch', 'auth'),
             link('l3', 'auth', 'app', 'dashed'),
             link('l4', 'auth', 'exec', 'beat'),
+            link('l5', 'app', 'exec', 'beat'),
           ],
           [
             pkt('l1', 'tool', 1800, 600),
             pkt('l2', 'tool', 1800, 600, { delayMs: 250 }),
             pkt('l4', 'back', 1800, 700, { delayMs: 650, arrivalFx: 'ok' }),
+            pkt('l5', 'back', 1800, 700, { delayMs: 800, arrivalFx: 'ok' }),
           ],
           ['tool', 'back']
         ),

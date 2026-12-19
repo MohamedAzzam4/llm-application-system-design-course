@@ -1,3 +1,5 @@
+import type { Shape3DId } from './agentic3dLib';
+
 export type ResponsibilityColor = 'purple' | 'green' | 'blue' | 'orange' | 'red' | 'slab';
 
 export type StepBadge =
@@ -53,6 +55,7 @@ export type HudChartKind =
 export interface IsoEntity {
   id: string;
   kind: EntityKind;
+  shape3d?: Shape3DId;
   label: string;
   sublabel?: string;
   gx: number;

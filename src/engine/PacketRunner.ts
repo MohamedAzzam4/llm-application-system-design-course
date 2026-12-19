@@ -107,11 +107,11 @@ export class PacketRunner {
     const g = document.createElementNS(ns, 'g');
     g.setAttribute('class', `pkt pkt--${em.kind}${em.kind === 'slow' ? ' pkt--held' : ''}`);
     const circle = document.createElementNS(ns, 'circle');
-    const r = em.kind === 'prefill' ? 5.1 : em.kind === 'audit' ? 3.2 : 4.3;
+    const r = em.kind === 'prefill' ? 6.0 : em.kind === 'audit' ? 4.6 : 5.2;
     circle.setAttribute('r', String(r));
     circle.setAttribute('fill', PACKET_COLORS[em.kind].fill);
     circle.setAttribute('stroke', 'var(--paper)');
-    circle.setAttribute('stroke-width', '1.4');
+    circle.setAttribute('stroke-width', '1.6');
     g.appendChild(circle);
     this.layer.appendChild(g);
 
@@ -178,7 +178,13 @@ export class PacketRunner {
       }
       const path = this.paths.get(p.linkId);
       if (!path) {
-        p.el.remove();
+        // Keep waiting briefly in case SVG ref mounts on next commit
+        if (this.simTime - p.startTime > p.durationMs) {
+          p.el.remove();
+        } else {
+          p.el.setAttribute('opacity', '0');
+          survivors.push(p);
+        }
         continue;
       }
       let len = 0;

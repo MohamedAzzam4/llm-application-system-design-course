@@ -1,5 +1,6 @@
 import React from 'react';
-import { isoToScreen } from './isoMath';
+import { DEFAULT_ISO_CAMERA, isoDepth, isoToScreen, type IsoCameraAngles } from './isoMath';
+import { resolveEntityShape } from './shapeResolver';
 import type { IsoEntity, ResponsibilityColor } from './types';
 
 interface EntityRendererProps {
@@ -7,6 +8,8 @@ interface EntityRendererProps {
   interactive?: boolean;
   selectedId?: string;
   onEntityClick?: (ent: IsoEntity) => void;
+  overlayOnly?: boolean;
+  camAngles?: IsoCameraAngles;
 }
 
 function getGradPair(color: ResponsibilityColor): { top: string; side: string } {
@@ -150,18 +153,23 @@ export const EntityRenderer: React.FC<EntityRendererProps> = ({
   interactive,
   selectedId,
   onEntityClick,
+  overlayOnly = false,
+  camAngles = DEFAULT_ISO_CAMERA,
 }) => {
-  // Painter's algorithm sort by isometric depth (gx + gy)
-  const sorted = [...entities].sort((a, b) => a.gx + a.gy - (b.gx + b.gy));
+  // Painter's algorithm sort by camera-relative depth (larger = closer to viewer)
+  const sorted = [...entities].sort(
+    (a, b) => isoDepth(a.gx, a.gy, camAngles) - isoDepth(b.gx, b.gy, camAngles)
+  );
 
   return (
     <g className="layer-ents">
       {sorted.map((ent) => {
-        const pos = isoToScreen(ent.gx, ent.gy);
+        const pos = isoToScreen(ent.gx, ent.gy, camAngles);
         const grads = getGradPair(ent.status === 'down' || ent.status === 'error' ? 'red' : ent.color);
         const isSelected = selectedId === ent.id;
         const canClick = Boolean(interactive && (ent.inspectInfo || onEntityClick));
         const op = ent.opacity ?? (ent.status === 'dim' ? 0.38 : 1);
+        const resolved = overlayOnly ? resolveEntityShape(ent) : null;
 
         const handleClick = (e: React.MouseEvent) => {
           if (!canClick) return;
@@ -180,7 +188,17 @@ export const EntityRenderer: React.FC<EntityRendererProps> = ({
             opacity={op}
             onClick={handleClick}
           >
-            {ent.kind === 'crowd' && (
+            {overlayOnly && (
+              <ellipse
+                className="ent-hit-ring"
+                cx="0"
+                cy="-14"
+                rx="46"
+                ry="34"
+              />
+            )}
+
+            {!overlayOnly && ent.kind === 'crowd' && (
               <>
                 <path
                   d="M0,-44 L86,-1 L0,42 L-86,-1 Z"
@@ -235,7 +253,7 @@ export const EntityRenderer: React.FC<EntityRendererProps> = ({
               </>
             )}
 
-            {ent.kind === 'device' && (
+            {!overlayOnly && ent.kind === 'device' && (
               <>
                 <path
                   d="M0,-28 L44,-6 L0,16 L-44,-6 Z"
@@ -273,7 +291,7 @@ export const EntityRenderer: React.FC<EntityRendererProps> = ({
               </>
             )}
 
-            {ent.kind === 'db' && (
+            {!overlayOnly && ent.kind === 'db' && (
               <>
                 <ellipse cx="0" cy="30" rx="36.6" ry="17.8" fill="#000" opacity="0.24" filter="url(#blur-md)" />
                 <path
@@ -315,7 +333,7 @@ export const EntityRenderer: React.FC<EntityRendererProps> = ({
               </>
             )}
 
-            {ent.kind === 'context-bar' && (
+            {!overlayOnly && ent.kind === 'context-bar' && (
               <>
                 <path
                   d="M0,-28 L88,16 L0,60 L-88,16 Z"
@@ -373,7 +391,7 @@ export const EntityRenderer: React.FC<EntityRendererProps> = ({
               </>
             )}
 
-            {(ent.kind === 'block' ||
+            {!overlayOnly && (ent.kind === 'block' ||
               ent.kind === 'llm' ||
               ent.kind === 'shield' ||
               ent.kind === 'verifier' ||
@@ -459,7 +477,7 @@ export const EntityRenderer: React.FC<EntityRendererProps> = ({
             )}
 
             {/* Node Title & Sublabel */}
-            <g transform={`translate(0, ${ent.kind === 'crowd' ? 62 : ent.kind === 'llm' ? 54 : 46})`}>
+            <g transform={`translate(0, ${resolved ? resolved.labelYOffset : ent.kind === 'crowd' ? 62 : ent.kind === 'llm' ? 54 : 46})`}>
               {labelLines.map((line, i) => (
                 <text
                   key={i}
@@ -470,7 +488,7 @@ export const EntityRenderer: React.FC<EntityRendererProps> = ({
                   fontSize="11"
                   fontWeight="800"
                   stroke="var(--paper)"
-                  strokeWidth="3"
+                  strokeWidth="3.2"
                   paintOrder="stroke"
                 >
                   {line}
@@ -485,7 +503,7 @@ export const EntityRenderer: React.FC<EntityRendererProps> = ({
                   fontSize="9.5"
                   fontWeight="700"
                   stroke="var(--paper)"
-                  strokeWidth="2.5"
+                  strokeWidth="2.8"
                   paintOrder="stroke"
                 >
                   {ent.sublabel}
@@ -495,7 +513,7 @@ export const EntityRenderer: React.FC<EntityRendererProps> = ({
 
             {/* Status DOWN badge */}
             {ent.status === 'down' && (
-              <g transform="translate(0, -48)">
+              <g transform={`translate(0, ${resolved ? resolved.pillTopY + 18 : -48})`}>
                 <rect x="-26" y="0" width="52" height="18" rx="6" fill="var(--red)" stroke="#fff" strokeWidth="1.2" />
                 <text x="0" y="12.5" textAnchor="middle" fill="#fff" fontSize="9.5" fontWeight="800">
                   DOWN
@@ -508,12 +526,16 @@ export const EntityRenderer: React.FC<EntityRendererProps> = ({
               renderPill(
                 ent.pill,
                 ent.pill.position === 'bottom'
-                  ? ent.kind === 'crowd'
-                    ? 78
-                    : 64
-                  : ent.kind === 'llm'
-                    ? -66
-                    : -54
+                  ? resolved
+                    ? resolved.pillBotY
+                    : ent.kind === 'crowd'
+                      ? 78
+                      : 64
+                  : resolved
+                    ? resolved.pillTopY
+                    : ent.kind === 'llm'
+                      ? -66
+                      : -54
               )}
           </g>
         );

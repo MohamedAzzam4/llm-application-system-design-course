@@ -823,10 +823,10 @@ export const MOD07_LESSONS: Lesson[] = [
         ],
         scene: scene(
           [
-            ent('dec', 'Decide (LLM)', -1.6, 0, 'purple', 'llm'),
-            ent('auth', 'Authorize + Budget', 0, -0.9, 'green', 'shield'),
-            ent('exec', 'Execute & Observe', 1.6, 0, 'blue', 'db'),
-            ent('ver', 'External Verifier', 0, 1.0, 'orange', 'verifier'),
+            ent('dec', 'Decide (LLM)', -2.0, 0, 'purple', 'llm', { shape3d: 'agent-loop' }),
+            ent('auth', 'Authorize + Budget', 0, -1.3, 'green', 'shield', { shape3d: 'budget-gauge' }),
+            ent('exec', 'Execute & Observe', 2.0, 0, 'blue', 'db'),
+            ent('ver', 'External Verifier', 0, 1.4, 'orange', 'verifier'),
           ],
           [
             link('l1', 'dec', 'auth'),
@@ -1125,11 +1125,11 @@ export const MOD07_LESSONS: Lesson[] = [
         ],
         scene: scene(
           [
-            ent('wf', 'Parallel Workflow', -1.3, -0.6, 'green', 'block', {
+            ent('wf', 'Parallel Workflow', -1.5, -1.1, 'green', 'block', {
               pill: { text: 'test first ✓', tone: 'good' },
             }),
-            ent('ma', 'Multi-Agent Swarm', -1.3, 0.7, 'purple', 'llm', { status: 'dim' }),
-            ent('res', 'Same Elapsed Speed', 1.1, 0, 'blue', 'db'),
+            ent('ma', 'Multi-Agent Swarm', -1.5, 1.1, 'purple', 'llm', { status: 'dim', shape3d: 'agent-loop' }),
+            ent('res', 'Same Elapsed Speed', 1.2, 0, 'blue', 'db'),
           ],
           [
             link('l1', 'wf', 'res', 'beat'),
