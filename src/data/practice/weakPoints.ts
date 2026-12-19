@@ -1,0 +1,275 @@
+import type { WeakPointDrill } from '../../engine/types';
+import { chip, ent, link, pkt, scene } from '../lessons/helpers';
+
+export const WEAK_POINT_DRILLS: WeakPointDrill[] = [
+  {
+    id: 'wp-trifecta',
+    kind: 'weak-point',
+    title: 'Break the Lethal Trifecta',
+    topic: 'Security & Exfiltration',
+    difficulty: 'Intermediate',
+    durationMin: 4,
+    prompt: 'Click the **two risky components** in this assistant topology that combine with Private DB access to form a data exfiltration path.',
+    requiredFinds: 2,
+    initialMetrics: [
+      chip('exp', 'EXFILTRATION RISK', 'Critical (3/3)', 'bad'),
+      chip('found', 'EXPOSED', '0 of 2', 'neutral'),
+    ],
+    initialScene: scene(
+      [
+        ent('priv', 'Private DB', -1.8, -0.8, 'blue', 'db'),
+        ent('web', 'Untrusted Web Fetch', -1.8, 0.8, 'orange', 'db'),
+        ent('llm', 'LLM Context', 0, 0, 'purple', 'llm'),
+        ent('hook', 'Open Webhook Egress', 1.8, 0, 'orange', 'block'),
+      ],
+      [
+        link('l1', 'priv', 'llm'),
+        link('l2', 'web', 'llm', 'dashed'),
+        link('l3', 'llm', 'hook'),
+      ],
+      [
+        pkt('l1', 'retrieve', 1600, 800),
+        pkt('l2', 'req', 1600, 800, { delayMs: 250 }),
+        pkt('l3', 'tool', 1600, 800, { delayMs: 650 }),
+      ],
+      ['retrieve', 'req', 'tool']
+    ),
+    targets: [
+      {
+        entityId: 'priv',
+        label: 'Private DB',
+        isVulnerability: false,
+        feedback: 'The assistant legitimately needs Private DB access to answer the user’s billing question — the leak happens because untrusted input and unguarded egress share the same context.',
+        metrics: [chip('exp', 'PRIVATE DB', 'Authorized source', 'neutral')],
+      },
+      {
+        entityId: 'web',
+        label: 'Untrusted Web Fetch',
+        isVulnerability: true,
+        feedback: 'Exposes the model to **indirect prompt injection**! Isolate untrusted text in a quarantined zero-tool reader or sanitize before privileged planning.',
+        metrics: [chip('exp', 'LEG 2 EXPOSED', 'Untrusted content', 'bad', true)],
+        sceneOverlay: {
+          links: [
+            link('l1', 'priv', 'llm'),
+            link('l2', 'web', 'llm', 'cut'),
+            link('l3', 'llm', 'hook'),
+          ],
+          packets: [pkt('l2', 'poison', 1300, 800, { arrivalFx: 'fail' })],
+        },
+        lessonLink: { lessonId: 'identity-injection-exfiltration', step: 5, label: 'Trifecta · 5' },
+      },
+      {
+        entityId: 'llm',
+        label: 'LLM Context',
+        isVulnerability: false,
+        feedback: 'The LLM itself is the probabilistic interpreter; security boundaries must be enforced around its inputs and outbound channels.',
+        metrics: [chip('exp', 'LLM', 'Probabilistic', 'neutral')],
+      },
+      {
+        entityId: 'hook',
+        label: 'Open Webhook Egress',
+        isVulnerability: true,
+        feedback: 'An un-allowlisted outbound channel lets injected instructions exfiltrate private data! Enforce egress domain allowlists, argument policies, and approvals.',
+        metrics: [chip('exp', 'LEG 3 EXPOSED', 'Unguarded egress', 'bad', true)],
+        sceneOverlay: {
+          links: [
+            link('l1', 'priv', 'llm'),
+            link('l2', 'web', 'llm', 'dashed'),
+            link('l3', 'llm', 'hook', 'cut'),
+          ],
+          packets: [pkt('l3', 'poison', 1300, 800, { arrivalFx: 'fail' })],
+        },
+        lessonLink: { lessonId: 'identity-injection-exfiltration', step: 7, label: 'Egress Policy · 7' },
+      },
+    ],
+    lessonLink: { lessonId: 'identity-injection-exfiltration', step: 5, label: 'Security · 5' },
+  },
+  {
+    id: 'wp-trust-boundaries',
+    kind: 'weak-point',
+    title: 'Find the Trust-Boundary Violations',
+    topic: 'AuthZ & Tool Safety',
+    difficulty: 'Intermediate',
+    durationMin: 4,
+    prompt: 'Spot the **two components** trusting model output or unverified arguments instead of enforcing server-side identity & invariants.',
+    requiredFinds: 2,
+    initialMetrics: [
+      chip('auth', 'TRUST BOUNDARY', 'Broken', 'bad'),
+      chip('found', 'FOUND', '0 of 2', 'neutral'),
+    ],
+    initialScene: scene(
+      [
+        ent('gw', 'Gateway (Auth)', -2.0, 0, 'green', 'shield'),
+        ent('llm', 'LLM (Outputs user_id)', -0.3, 0, 'purple', 'llm'),
+        ent('rt', 'Admin-Key Executor', 1.3, -0.8, 'orange', 'block'),
+        ent('val', 'Schema-Only Check', 1.3, 0.8, 'orange', 'verifier'),
+      ],
+      [
+        link('l1', 'gw', 'llm'),
+        link('l2', 'llm', 'rt'),
+        link('l3', 'llm', 'val'),
+      ],
+      [pkt('l1', 'req', 1500, 700), pkt('l2', 'tool', 1500, 700, { delayMs: 400 })],
+      ['req', 'tool']
+    ),
+    targets: [
+      {
+        entityId: 'gw',
+        label: 'Gateway (Auth)',
+        isVulnerability: false,
+        feedback: 'The Gateway properly verifies credentials at ingress — the bug is ignoring its principal downstream!',
+        metrics: [chip('gw', 'GATEWAY', 'Valid auth', 'good')],
+      },
+      {
+        entityId: 'llm',
+        label: 'LLM (Outputs user_id)',
+        isVulnerability: false,
+        feedback: 'Models naturally propose IDs in arguments; the bug is trusting them without server-side ownership checks.',
+        metrics: [chip('llm', 'LLM', 'Proposal only', 'neutral')],
+      },
+      {
+        entityId: 'rt',
+        label: 'Admin-Key Executor',
+        isVulnerability: true,
+        feedback: 'Using a universal admin credential lets the model access **any** tenant’s invoice! Propagate `principal_id` from Gateway and check ownership in both runtime & service.',
+        metrics: [chip('rt', 'ADMIN KEY', 'IDOR vulnerability!', 'bad', true)],
+        sceneOverlay: { packets: [pkt('l2', 'poison', 1300, 800, { arrivalFx: 'fail' })] },
+        lessonLink: { lessonId: 'typed-tools-safety', step: 2, label: 'Tool Safety · 2' },
+      },
+      {
+        entityId: 'val',
+        label: 'Schema-Only Check',
+        isVulnerability: true,
+        feedback: 'Valid JSON syntax does not enforce domain invariants (`0 < amount <= refundable_balance`) or operation-bound approvals!',
+        metrics: [chip('val', 'SCHEMA ONLY', 'Misses domain rules!', 'bad', true)],
+        sceneOverlay: { packets: [pkt('l3', 'poison', 1300, 800, { arrivalFx: 'fail' })] },
+        lessonLink: { lessonId: 'validation-streaming', step: 4, label: 'Validation · 4' },
+      },
+    ],
+    lessonLink: { lessonId: 'typed-tools-safety', step: 3, label: 'Tool Safety · 3' },
+  },
+  {
+    id: 'wp-tail-latency',
+    kind: 'weak-point',
+    title: 'Where Will Tail Latency Explode?',
+    topic: 'Capacity & Queueing',
+    difficulty: 'Intermediate',
+    durationMin: 4,
+    prompt: 'Inspect this serving topology and click the **two bottlenecks** causing p99 latency to shoot past 12 seconds under bursts.',
+    requiredFinds: 2,
+    initialMetrics: [
+      chip('p99', 'P99 LATENCY', '12.4 s', 'bad'),
+      chip('found', 'BOTTLENECKS', '0 of 2', 'neutral'),
+    ],
+    initialScene: scene(
+      [
+        ent('lb', 'Load Balancer', -2.0, 0, 'green', 'block'),
+        ent('pool', 'GPU Pool (92% util)', -0.2, -0.8, 'purple', 'llm', { pill: { text: '92%', tone: 'bad', meterPct: 92 } }),
+        ent('fan', '12-Step Serial Chain', -0.2, 0.8, 'orange', 'block'),
+        ent('cache', 'Prefix KV Cache', 1.7, 0, 'blue', 'db'),
+      ],
+      [
+        link('l1', 'lb', 'pool'),
+        link('l2', 'lb', 'fan'),
+        link('l3', 'pool', 'cache', 'beat'),
+      ],
+      [pkt('l1', 'slow', 1200, 1000, { count: 2 }), pkt('l2', 'slow', 1400, 1100)],
+      ['slow']
+    ),
+    targets: [
+      {
+        entityId: 'lb',
+        label: 'Load Balancer',
+        isVulnerability: false,
+        feedback: 'The load balancer adds < 2 ms overhead and distributes traffic cleanly.',
+        metrics: [chip('lb', 'LB', 'Healthy', 'good')],
+      },
+      {
+        entityId: 'pool',
+        label: 'GPU Pool (92% util)',
+        isVulnerability: true,
+        feedback: 'Above Kingman’s utilization knee (92% ρ), queue wait $W_q$ explodes >10×! Add replica capacity to run around 65–70% target utilization.',
+        metrics: [chip('rho', 'UTILIZATION', '92% (past knee!)', 'bad', true)],
+        lessonLink: { lessonId: 'capacity-queueing-tails', step: 4, label: 'Kingman Knee · 4' },
+      },
+      {
+        entityId: 'fan',
+        label: '12-Step Serial Chain',
+        isVulnerability: true,
+        feedback: '12 sequential calls amplify a 1% tail event to $1 - 0.99^{12} = 11.4\\%$ slow requests! Parallelize independent steps and minimize serial hops.',
+        metrics: [chip('tail', '12-HOP TAIL', '11.4% slow!', 'bad', true)],
+        lessonLink: { lessonId: 'capacity-queueing-tails', step: 6, label: 'Tail Amp · 6' },
+      },
+      {
+        entityId: 'cache',
+        label: 'Prefix KV Cache',
+        isVulnerability: false,
+        feedback: 'Prefix KV caching reduces prefill compute and improves TTFT.',
+        metrics: [chip('cache', 'PREFIX KV', 'Helps TTFT', 'good')],
+      },
+    ],
+    lessonLink: { lessonId: 'capacity-queueing-tails', step: 4, label: 'Capacity · 4' },
+  },
+  {
+    id: 'wp-agent-guardrails',
+    kind: 'weak-point',
+    title: 'Spot the Missing Agent Guardrails',
+    topic: 'Agents & Verification',
+    difficulty: 'Advanced',
+    durationMin: 4,
+    prompt: 'This agent loop ships to production tomorrow. Click the **two unsafe design gaps** before it launches.',
+    requiredFinds: 2,
+    initialMetrics: [
+      chip('safe', 'READINESS', '2 Blockers', 'bad'),
+      chip('found', 'EXPOSED', '0 of 2', 'neutral'),
+    ],
+    initialScene: scene(
+      [
+        ent('bud', 'Max Iter = 50 Only', -1.8, -0.7, 'orange', 'shield'),
+        ent('ag', 'ReAct Agent', 0, 0, 'purple', 'llm'),
+        ent('self', 'LLM Self-Critique Done?', 1.8, -0.7, 'orange', 'llm'),
+        ent('sb', 'Isolated Sandbox', 0, 1.1, 'green', 'sandbox'),
+      ],
+      [
+        link('l1', 'bud', 'ag'),
+        link('l2', 'ag', 'self'),
+        link('l3', 'ag', 'sb', 'beat'),
+      ],
+      [pkt('l1', 'tool', 1500, 800), pkt('l2', 'reason', 1500, 900)],
+      ['tool', 'reason']
+    ),
+    targets: [
+      {
+        entityId: 'bud',
+        label: 'Max Iter = 50 Only',
+        isVulnerability: true,
+        feedback: 'Iteration count alone does not bound quadratic token spend, monetary cost, wall-clock deadline, or identical looping calls (`is_stalled`)!',
+        metrics: [chip('bud', 'BUDGETS', 'Missing 7 limits!', 'bad', true)],
+        lessonLink: { lessonId: 'bounded-agents-feedback', step: 4, label: '8 Budgets · 4' },
+      },
+      {
+        entityId: 'ag',
+        label: 'ReAct Agent',
+        isVulnerability: false,
+        feedback: 'Dynamic ReAct loops are fine inside a bounded harness when external feedback is reliable.',
+        metrics: [chip('ag', 'AGENT', 'Needs harness bounds', 'neutral')],
+      },
+      {
+        entityId: 'self',
+        label: 'LLM Self-Critique Done?',
+        isVulnerability: true,
+        feedback: 'Self-critique without new external evidence is not a correctness oracle! Let an external deterministic verifier / test suite own completion.',
+        metrics: [chip('ver', 'ORACLE', 'No external verifier!', 'bad', true)],
+        lessonLink: { lessonId: 'bounded-agents-feedback', step: 3, label: 'Feedback · 3' },
+      },
+      {
+        entityId: 'sb',
+        label: 'Isolated Sandbox',
+        isVulnerability: false,
+        feedback: 'Running tools inside an isolated sandbox properly protects host & production secrets.',
+        metrics: [chip('sb', 'SANDBOX', 'Isolated', 'good')],
+      },
+    ],
+    lessonLink: { lessonId: 'bounded-agents-feedback', step: 3, label: 'Bounded Agents · 3' },
+  },
+];

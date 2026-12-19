@@ -1,0 +1,183 @@
+:root,
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --font: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-rtl: "IBM Plex Sans Arabic", "JetBrains Mono Variable", ui-sans-serif, system-ui, sans-serif;
+
+  /* Surfaces */
+  --paper: #0b0c11;
+  --paper-2: #101116;
+  --sheet: #111318;
+  --card: #121419;
+  --card-2: #0f1015;
+  --a-2: rgba(98, 210, 111, 0.06);
+
+  /* Ink */
+  --ink: #f2f3f5;
+  --ink-2: #d3d6dc;
+  --muted: #9699a3;
+
+  /* Hairlines & Elevation */
+  --line: #23262d;
+  --line-strong: #343740;
+  --drop: #000000;
+  --pop-shadow: 1.5px 2.5px 0 var(--drop);
+  --card-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+  --radius: 12px;
+
+  /* Semantic Accents */
+  --green: #1a3320;
+  --green-2: #3f9a4d;
+  --green-3: #62d26f;
+
+  --violet: #2a2543;
+  --purple: #7c63d0;
+
+  --blue-bg: #17263a;
+  --blue: #2f86ce;
+
+  --orange-bg: #382a1c;
+  --amber: #e8a33a;
+  --rust: #e8834d;
+
+  --red-bg: #36181a;
+  --red: #e5534b;
+  --red-strong: #f0685f;
+
+  /* SVG Stage Tokens */
+  --wire: #5a5e69;
+  --wire-off: #3f434e;
+  --grid-stroke: #a8916f;
+  --hud-bg: #16181d;
+  --hud-border: #5a5e69;
+  --hud-axis: #404453;
+  --hud-curve: #eceef2;
+  --pill-bg: #0e1015;
+  --pill-border: #c5c8d0;
+  --ent-stroke: #211e1b;
+  --ent-stroke-soft: #3b3631;
+}
+
+html[data-theme="light"] {
+  color-scheme: light;
+  --paper: #f4ebe0;
+  --paper-2: #f7efe4;
+  --sheet: #f9f2e8;
+  --card: #f8f0e6;
+  --card-2: #f6eee3;
+  --a-2: rgba(63, 154, 77, 0.08);
+
+  --ink: #1d1b18;
+  --ink-2: #34302b;
+  --muted: #6f6961;
+
+  --line: #ddd3c5;
+  --line-strong: #c6bbac;
+  --drop: #211e1b;
+  --pop-shadow: 1.5px 2.5px 0 var(--drop);
+  --card-shadow: 0 8px 22px rgba(33, 30, 27, 0.08);
+
+  --green: #cfe3b2;
+  --green-2: #3f9a4d;
+  --green-3: #257a34;
+
+  --violet: #e7ddf5;
+  --purple: #6a51bf;
+
+  --blue-bg: #d6e5f6;
+  --blue: #2573b5;
+
+  --orange-bg: #fcdcbd;
+  --amber: #d98a1c;
+  --rust: #d0683a;
+
+  --red-bg: #f8d7d5;
+  --red: #d6453d;
+  --red-strong: #c0392b;
+
+  --wire: #7a7165;
+  --wire-off: #b0a698;
+  --grid-stroke: #a8916f;
+  --hud-bg: #fbf6ef;
+  --hud-border: #3b3631;
+  --hud-axis: #c6bbac;
+  --hud-curve: #211e1b;
+  --pill-bg: #fbf6ef;
+  --pill-border: #211e1b;
+  --ent-stroke: #211e1b;
+  --ent-stroke-soft: #3b3631;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 1.45;
+  font-feature-settings: "calt" 0, "liga" 0;
+  -webkit-font-smoothing: antialiased;
+}
+
+html[dir="rtl"] body {
+  font-family: var(--font-rtl);
+}
+
+html[dir="rtl"] code,
+html[dir="rtl"] pre,
+html[dir="rtl"] kbd,
+html[dir="rtl"] .chip__value,
+html[dir="rtl"] .stage-svg,
+html[dir="rtl"] .katex {
+  font-family: var(--font);
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+button,
+input,
+select {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+a {
+  color: var(--green-3);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+code {
+  font-family: var(--font);
+  font-size: 0.92em;
+  background: var(--card-2);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 999px;
+}
